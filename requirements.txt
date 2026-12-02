@@ -1,0 +1,6 @@
+starlette>=0.37
+uvicorn>=0.29
+pydantic>=2.6
+python-multipart>=0.0.9
+# optional: better free neural voice (no key needed)
+edge-tts>=6.1
