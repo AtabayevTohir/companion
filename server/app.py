@@ -238,6 +238,7 @@ class Ask(BaseModel):
     level: Optional[str] = Field(default=None, pattern=r"^(beginner|intermediate|advanced)$")
     doc_ids: list[int] = Field(default_factory=list, max_length=4)
     files: list[InFile] = Field(default_factory=list, max_length=3)
+    mode: Optional[str] = Field(default=None, pattern=r"^(desktop)$")  # desktop = a screen selection from the Mac app
 
 
 class Check(BaseModel):
@@ -383,7 +384,7 @@ async def ask(request: Request) -> Response:
     question = b.question.strip()
     label = {"simpler": "Explain it more simply", "advanced": "Go deeper", "example": "Show another example", "quiz_feedback": "I got the check wrong, explain again"}.get(b.action or "", "")
     shown_q = question or label or "(attached file)"
-    prompt = ai.ask_prompt(question or label, learner_ctx(uid), history, b.action, b.level)
+    prompt = ai.ask_prompt(question or label, learner_ctx(uid), history, b.action, b.level, desktop=b.mode == "desktop" and bool(b.files))
     hint = question or (f"{conv['topic']} {conv['title']}" if conv else "")
     try:
         raw = ai.generate_json(prompt, files, task="ask", hint=hint)

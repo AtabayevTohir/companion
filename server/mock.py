@@ -275,6 +275,11 @@ def respond(task: str, hint: str, files: list[dict[str, str]]) -> dict[str, Any]
         g = hint.strip()[:60] or "your goal"
         return {"subject": "", "demo": True, "milestones": [{"title": f"Learn the core ideas of {g}", "topic": g}, {"title": "Work through 3 guided lessons", "topic": g},
                 {"title": "Practice with exercises and a quiz", "topic": g}, {"title": "Apply it in a small project or past paper", "topic": g}, {"title": "Review weak areas and retake the quiz", "topic": g}]}
+    if "selected on my screen" in hint.lower():  # desktop app in demo mode: show how a selection lesson looks
+        out = {**copy.deepcopy(LESSONS[5][1]), "demo": True}
+        out["summary"] = "**Demo mode:** without an AI key I can't read your selection, so here is a sample lesson showing how explanations appear on screen. " + out["summary"]
+        out["marks"] = [{"box": [0.04, 0.1, 0.92, 0.8], "label": "your selection", "step": 0, "style": "box"}]
+        return out
     for pat, lesson in LESSONS:
         if pat.search(hint):
             return {**copy.deepcopy(lesson), "demo": True}

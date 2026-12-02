@@ -1,0 +1,97 @@
+/* Desktop-only styles (overlay + floating panel). The website's styles are untouched. */
+html, body.overlay-body, body.panel-body { background: transparent !important; }
+body.overlay-body, body.panel-body { overflow: hidden; height: 100vh; margin: 0; }
+.hidden { display: none !important; }
+
+/* ---------- overlay ---------- */
+#stage { position: fixed; inset: 0; pointer-events: none; }
+.deco { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.selframe { fill: none; stroke: #ffd34d; stroke-width: 3; filter: drop-shadow(0 0 10px rgba(255, 211, 77, .7)); }
+.connector { fill: none; stroke: #ffd34d; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .6)); }
+.connector-head { fill: #ffd34d; }
+.markline { fill: none; stroke: #ff5a5f; stroke-width: 3.2; stroke-linecap: round; filter: drop-shadow(0 0 2px rgba(255, 255, 255, .9)) drop-shadow(0 1px 3px rgba(0, 0, 0, .45)); }
+.markfill { fill: rgba(255, 220, 80, .22); stroke: none; }
+.marklabel { font: 700 15px "Noteworthy", "Chalkboard SE", "Bradley Hand", "Segoe Print", cursive; fill: #fff; }
+.marklabel-bg { fill: #e5484d; }
+.boardcard { position: absolute; border-radius: 20px; background: rgba(10, 10, 12, .96); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column; overflow: hidden; animation: cardin .35s ease; }
+.boardcard.solid { background: rgba(8, 8, 10, .97); }
+@keyframes cardin { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.cardhead { height: 44px; display: flex; align-items: center; padding: 0 18px; font: 600 16px -apple-system, BlinkMacSystemFont, sans-serif; color: #ffd34d; border-bottom: 1px solid rgba(255, 255, 255, .08); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.boardhost { flex: 1; min-height: 0; } .boardhost .board-svg { width: 100%; height: 100%; }
+/* handwriting look on the desktop board (macOS ships these fonts) */
+.overlay-body .board-svg .t, .overlay-body .fo-box { font-family: "Noteworthy", "Chalkboard SE", "Bradley Hand", "Segoe Print", "Comic Sans MS", cursive; }
+.overlay-body .board-svg .t.eq { font-family: "Noteworthy", "Chalkboard SE", "Cambria Math", serif; font-style: normal; }
+.overlay-body .codebox, .overlay-body .codebox * { font-family: "SF Mono", Menlo, monospace; }
+.overlay-body .board-svg .s { stroke-width: 3; }
+
+/* ---------- floating panel ---------- */
+.panel-body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #f4f4f5; }
+.panel { position: fixed; inset: 8px; display: flex; flex-direction: column; background: rgba(17, 17, 19, .97); border: 1px solid rgba(255, 255, 255, .12); border-radius: 22px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .5); overflow: hidden; }
+.p-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 10px 12px; -webkit-app-region: drag; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+.p-head .nodrag, .p-head button { -webkit-app-region: no-drag; }
+.p-titles { flex: 1; min-width: 0; } .p-title { font-weight: 650; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-status { font-size: 12px; color: #9a9aa3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; border: 0; background: transparent; color: #b5b5bd; cursor: pointer; }
+.p-icon:hover { background: #26262b; color: #fff; } .p-minus { font-size: 20px; line-height: 1; }
+.p-play { width: 40px; height: 40px; border-radius: 50%; background: #ffd34d; color: #1a1400; } .p-play:hover { background: #ffdd70; color: #1a1400; }
+.p-thumb { margin: 10px 12px 0; max-height: 70px; object-fit: contain; object-position: left; border-radius: 8px; border: 1px solid #34343a; cursor: zoom-in; background: #fff; align-self: flex-start; max-width: calc(100% - 24px); }
+.p-thumb.big { max-height: 260px; cursor: zoom-out; }
+.p-body { flex: 1; overflow: auto; padding: 12px 14px; display: grid; gap: 10px; align-content: start; }
+.p-summary { padding: 10px 12px; background: rgba(255, 211, 77, .08); border-radius: 12px; } .p-say { color: #cfcfd6; margin: 0; font-size: 13.5px; }
+.p-thinking { display: flex; gap: 10px; align-items: center; color: #9a9aa3; padding: 20px 4px; }
+.p-card { background: #1c1c20; border: 1px solid #2c2c32; border-radius: 14px; padding: 12px; } .p-card.err { border-color: rgba(248, 113, 113, .5); color: #fca5a5; } .p-card p { margin: 6px 0; color: #b5b5bd; }
+.p-calcs { display: grid; gap: 4px; font-size: 13px; } .p-fixed { color: #fbbf24; font-size: 12px; }
+.p-answer { padding: 9px 12px; background: rgba(74, 222, 128, .12); color: #4ade80; border-radius: 10px; font-weight: 600; }
+.p-check { border: 1px solid rgba(255, 211, 77, .45); background: rgba(255, 211, 77, .08); border-radius: 14px; padding: 12px; }
+.p-check-label { color: #ffd34d; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; } .p-q { font-weight: 600; margin: 6px 0 8px; }
+.p-choices { display: grid; gap: 6px; } .p-choice { text-align: left; background: #111113; color: #f4f4f5; border: 1px solid #34343a; border-radius: 10px; padding: 8px 11px; font: inherit; cursor: pointer; }
+.p-choice.sel { border-color: #ffd34d; box-shadow: 0 0 0 3px rgba(255, 211, 77, .18); }
+.p-fb { margin-top: 8px; font-size: 13.5px; } .p-fb.ok { color: #4ade80; } .p-fb.bad { color: #fbbf24; } .p-fb.info { color: #60a5fa; }
+.p-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.p-btn { background: #26262b; color: #f4f4f5; border: 1px solid #34343a; border-radius: 10px; padding: 7px 12px; font: 600 13px -apple-system, sans-serif; cursor: pointer; }
+.p-btn.primary { background: #ffd34d; color: #1a1400; border-color: #ffd34d; }
+.p-controls { display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.p-counter { color: #9a9aa3; font-size: 12.5px; margin-left: 6px; }
+.p-row { display: flex; gap: 6px; align-items: center; padding: 0 12px 6px; }
+.p-level { background: #1c1c20; color: #f4f4f5; border: 1px solid #34343a; border-radius: 99px; padding: 4px 8px; font-size: 12px; width: auto; }
+.p-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 8px; }
+.p-chip { display: inline-flex; align-items: center; gap: 3px; background: #1c1c20; color: #e4e4e7; border: 1px solid #34343a; border-radius: 99px; padding: 4px 10px; font: 12.5px -apple-system, sans-serif; cursor: pointer; white-space: nowrap; }
+.p-chip:hover { border-color: #ffd34d; color: #ffd34d; }
+.p-ask { display: flex; gap: 6px; padding: 0 12px 12px; }
+.p-input { flex: 1; background: #0b0b0c; border: 1px solid #34343a; color: #f4f4f5; border-radius: 12px; padding: 9px 12px; font: inherit; width: 100%; }
+.p-input:focus { outline: none; border-color: #ffd34d; }
+.p-send { width: 40px; border-radius: 12px; border: 0; background: #ffd34d; color: #1a1400; cursor: pointer; display: grid; place-items: center; }
+.bubble { position: fixed; inset: 8px; border-radius: 50%; border: 2px solid rgba(255, 211, 77, .6); background: rgba(17, 17, 19, .95); display: grid; place-items: center; cursor: pointer; padding: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+
+/* ---------- mascot ---------- */
+.mascot { width: var(--m); height: var(--m); flex: none; position: relative; -webkit-app-region: no-drag; }
+.mascot svg, .mascot img { width: 100%; height: 100%; overflow: visible; }
+.dino .skin { fill: #5fd16f; stroke: #2f9e48; stroke-width: 2.2; } .dino .tail { fill: #5fd16f; stroke: #2f9e48; stroke-width: 2.2; }
+.dino .spikes { fill: none; stroke: #ff9f43; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.dino .belly { fill: #fff3c4; } .dino .belly-line { stroke: #f2d98a; stroke-width: 1.6; fill: none; }
+.dino .eye ellipse { fill: #1d1d22; } .dino .shine { fill: #fff; } .dino .cheek { fill: #ff8fa3; opacity: .55; }
+.dino .mouth { fill: none; stroke: #1d1d22; stroke-width: 2.6; stroke-linecap: round; } .dino .brow { fill: none; stroke: #1d1d22; stroke-width: 2.2; stroke-linecap: round; opacity: 0; }
+.dino .pencil rect { fill: #ffd34d; stroke: #b98a00; stroke-width: 1; } .dino .pencil path { fill: #3b2f2f; }
+.dino .fx > * { opacity: 0; } .dino .fx circle { fill: #9a9aa3; } .dino .fx .q { font: 800 22px sans-serif; fill: #ff9f43; } .dino .fx .star { font-size: 14px; fill: #ffd34d; }
+.dino-body { transform-origin: 60px 108px; animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scaleY(1.025) translateY(-1px); } }
+.eyes { transform-origin: 60px 44px; animation: blink 4.5s infinite; } @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+.state-thinking .fx .t1, .state-thinking .fx .t2, .state-thinking .fx .t3 { animation: think 1.4s infinite; } .state-thinking .fx .t2 { animation-delay: .2s; } .state-thinking .fx .t3 { animation-delay: .4s; }
+@keyframes think { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+.state-thinking .eye { transform: translate(3px, -3px); }
+.state-teaching .mouth { animation: talk .28s infinite alternate; } @keyframes talk { to { d: path("M53 57 Q61 70 69 57"); } }
+.state-teaching .arm { transform-origin: 90px 66px; animation: write .6s ease-in-out infinite alternate; } @keyframes write { to { transform: rotate(-12deg); } }
+.state-listening .dino-body { animation: lean 1.6s ease-in-out infinite; } @keyframes lean { 50% { transform: rotate(-4deg); } }
+.state-listening .eye ellipse { ry: 10; }
+.state-happy .mouth, .state-celebrating .mouth { d: path("M50 55 Q61 70 72 55"); stroke-width: 3; }
+.state-happy .dino-body, .state-celebrating .dino-body { animation: hop .5s ease-in-out infinite alternate; } @keyframes hop { to { transform: translateY(-6px); } }
+.state-celebrating .fx .star { animation: twinkle .8s infinite alternate; } .state-celebrating .fx .s2 { animation-delay: .3s; } .state-celebrating .fx .s3 { animation-delay: .5s; }
+@keyframes twinkle { from { opacity: .2; transform: scale(.8); } to { opacity: 1; } }
+.state-confused .fx .q { opacity: 1; animation: bob 1s infinite alternate; } .state-confused .brow { opacity: 1; d: path("M40 33 Q48 28 55 30 M67 30 Q74 28 82 33"); }
+.state-confused .mouth { d: path("M53 60 Q58 56 61 60 Q65 64 69 59"); } .state-confused .dino-body { transform: rotate(-6deg); animation: none; }
+@keyframes bob { to { transform: translateY(-3px); } }
+.state-error .skin, .state-error .tail { fill: #9fd8a7; } .state-error .mouth { d: path("M53 61 Q61 55 69 61"); } .state-error .brow { opacity: 1; }
+.state-error .dino-body { animation: shake .5s 2; } @keyframes shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .mascot * { animation: none !important; } }

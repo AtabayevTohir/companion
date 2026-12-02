@@ -1,0 +1,40 @@
+{
+  "name": "learning-companion-desktop",
+  "productName": "Learning Companion",
+  "version": "1.0.0",
+  "description": "Mac desktop tutor: select anything on screen and get it explained on screen.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --mac dmg",
+    "pack": "electron-builder --mac dir"
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^25.1.0"
+  },
+  "build": {
+    "appId": "uz.companion.desktop",
+    "productName": "Learning Companion",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.education",
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "Learning Companion captures only the screen region you select, so it can explain it.",
+        "NSMicrophoneUsageDescription": "Learning Companion listens when you press the microphone button to ask a question."
+      }
+    }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

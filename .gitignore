@@ -3,3 +3,6 @@ server/data/
 .env
 __pycache__/
 *.pyc
+desktop/node_modules/
+desktop/dist/
+.DS_Store

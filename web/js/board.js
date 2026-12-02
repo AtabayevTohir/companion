@@ -366,8 +366,9 @@ R.curve = R.poly = R.polyline = d => {
 
 /* ---------------------------------------------------------------- Board */
 export class Board {
-  constructor(host) {
+  constructor(host, opts = {}) {
     this.host = host;
+    this.hand = !!opts.handwriting; // desktop overlay: text is "written" left to right instead of fading in
     this.svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "board-svg", role: "img", "aria-label": "Whiteboard" });
     this.svg.appendChild(el("defs", {}, el("pattern", { id: "grid", width: G, height: G, patternUnits: "userSpaceOnUse" }, el("path", { d: `M${G} 0H0V${G}`, class: "gridline" }))));
     this.svg.appendChild(el("rect", { width: W, height: H, fill: "url(#grid)", class: "gridbg" }));
@@ -429,9 +430,9 @@ export class Board {
   makeRoom(g) {
     let b; try { b = g.getBBox(); } catch { return; }
     const area = r => Math.max(1, r.width * r.height);
-    const kids = [...this.layer.children];
-    for (let k = 0; k < Math.min(this.stepStart ?? 0, kids.length); k++) {
-      const o = kids[k]; if (o === g) continue;
+    const older = [...this.layer.children].slice(0, this.stepStart ?? 0);
+    for (const o of older) {
+      if (o === g) continue;
       let ob; try { ob = o.getBBox(); } catch { continue; }
       const ix = Math.max(0, Math.min(b.x + b.width, ob.x + ob.width) - Math.max(b.x, ob.x)), iy = Math.max(0, Math.min(b.y + b.height, ob.y + ob.height) - Math.max(b.y, ob.y));
       const inter = ix * iy, small = Math.min(area(b), area(ob));
@@ -444,7 +445,8 @@ export class Board {
   }
   async animate(g, tok) {
     const strokes = [...g.querySelectorAll(".s")], others = [...g.querySelectorAll("text, foreignObject, .f, .pop, .grow")];
-    const total = Math.min(1600, 300 + strokes.length * 90 + others.length * 40);
+    const total = this.hand ? Math.min(4200, 500 + strokes.length * 110 + others.filter(o => o.tagName === "text" || o.tagName === "foreignObject").length * 420)
+      : Math.min(1600, 300 + strokes.length * 90 + others.length * 40);
     let bb; try { bb = g.getBBox(); } catch { bb = { x: 500, y: 300, width: 0, height: 0 }; }
     this.pen.classList.remove("hidden");
     this.pen.setAttribute("transform", `translate(${bb.x + bb.width / 2} ${bb.y + bb.height / 2})`);
@@ -454,12 +456,23 @@ export class Board {
       if (!s.classList.contains("dash")) { s.style.strokeDashoffset = L; s.style.transition = `stroke-dashoffset ${Math.min(900, 250 + L * 0.9)}ms ease ${i * 70}ms`; }
       else { s.style.opacity = 0; s.style.transition = `opacity 400ms ease ${i * 70}ms`; }
     });
-    others.forEach((o, i) => { o.style.opacity = 0; o.style.transition = `opacity 380ms ease ${120 + i * 45}ms, transform 380ms ease ${120 + i * 45}ms`; });
+    others.forEach((o, i) => {
+      if (this.hand && (o.tagName === "text" || o.tagName === "foreignObject")) {
+        const len = Math.min(1400, 260 + ((o.textContent || "").length * 28));
+        o.style.clipPath = "inset(-20% 100% -20% 0)";
+        o.style.transition = `clip-path ${len}ms linear ${120 + i * 160}ms`;
+        o.dataset.hand = "1";
+      } else { o.style.opacity = 0; o.style.transition = `opacity 380ms ease ${120 + i * 45}ms, transform 380ms ease ${120 + i * 45}ms`; }
+    });
     g.getBoundingClientRect();
     requestAnimationFrame(() => {
       strokes.forEach(s => { s.style.strokeDashoffset = 0; s.style.opacity = ""; });
-      others.forEach(o => { o.style.opacity = 1; });
+      others.forEach(o => { if (o.dataset.hand) o.style.clipPath = "inset(-20% 0 -20% 0)"; else o.style.opacity = 1; });
     });
+    if (this.hand) { // pen glides over the written text
+      const texts = others.filter(o => o.dataset.hand);
+      texts.forEach((o, i) => setTimeout(() => { try { const b = o.getBBox(); this.pen.setAttribute("transform", `translate(${b.x + b.width} ${b.y + b.height * 0.8})`); } catch { /* hidden */ } }, 120 + i * 160 + 200));
+    }
     await new Promise(r => setTimeout(r, document.hidden ? 0 : total));
     if (tok !== this.token) return;
     strokes.forEach(s => { s.style.strokeDasharray = ""; s.style.transition = ""; });

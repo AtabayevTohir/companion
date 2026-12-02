@@ -1,12 +1,15 @@
-"""SQLite storage. Every table is scoped by user_id; demo rows carry demo=1 so the UI can label them.
+"""Storage: a local SQLite file, or Turso (hosted SQLite over HTTPS) when TURSO_* variables are set. Every table is scoped by user_id; demo rows carry demo=1 so the UI can label them.
 
 The schema is plain SQL so it can move to PostgreSQL later without changing the API layer.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import sqlite3
+import urllib.error
+import urllib.request
 import threading
 import time
 import os
@@ -66,6 +69,67 @@ CREATE INDEX IF NOT EXISTS ix_msg_conv ON messages(conv_id);
 USER_TABLES = ["profiles", "conversations", "messages", "lessons", "evidence", "quizzes", "activity", "goals", "paths", "documents", "sessions"]
 
 
+# ---------------------------------------------------------------- backend 1: Turso (hosted SQLite over HTTPS)
+# Used when TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are set, e.g. on Vercel, where local files don't persist.
+TURSO_URL = os.environ.get("TURSO_DATABASE_URL", "").strip().replace("libsql://", os.environ.get("TURSO_SCHEME", "https") + "://").rstrip("/")
+TURSO_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+BACKEND = "turso" if TURSO_URL and TURSO_TOKEN else "sqlite"
+
+
+def _arg(v: Any) -> dict[str, Any]:
+    if v is None:
+        return {"type": "null"}
+    if isinstance(v, bool):
+        return {"type": "integer", "value": str(int(v))}
+    if isinstance(v, int):
+        return {"type": "integer", "value": str(v)}
+    if isinstance(v, float):
+        return {"type": "float", "value": v}
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return {"type": "blob", "base64": base64.b64encode(bytes(v)).decode().rstrip("=")}
+    return {"type": "text", "value": str(v)}
+
+
+def _val(c: dict[str, Any]) -> Any:
+    t = c.get("type")
+    if t == "null":
+        return None
+    if t == "integer":
+        return int(c["value"])
+    if t == "float":
+        return float(c["value"])
+    if t == "blob":
+        b64 = c.get("base64", "")
+        return base64.b64decode(b64 + "=" * (-len(b64) % 4))
+    return c.get("value")
+
+
+def _turso(stmts: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+    reqs = [{"type": "execute", "stmt": {"sql": sql, "args": [_arg(a) for a in args]}} for sql, args in stmts] + [{"type": "close"}]
+    req = urllib.request.Request(TURSO_URL + "/v2/pipeline", data=json.dumps({"requests": reqs}).encode(),
+                                 headers={"Authorization": "Bearer " + TURSO_TOKEN, "Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Database error ({e.code}): {e.read().decode()[:300]}") from None
+    out = []
+    for res in data.get("results", [])[:len(stmts)]:
+        if res.get("type") != "ok":
+            raise RuntimeError("Database error: " + str((res.get("error") or {}).get("message", res))[:300])
+        out.append(res["response"]["result"])
+    return out
+
+
+def _rows(result: dict[str, Any]) -> list[dict[str, Any]]:
+    cols = [c.get("name") for c in result.get("cols", [])]
+    return [{k: _val(v) for k, v in zip(cols, row)} for row in result.get("rows", [])]
+
+
+# ---------------------------------------------------------------- backend 2: local SQLite file
+_con: sqlite3.Connection | None = None
+
+
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(exist_ok=True)
     con = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -74,11 +138,16 @@ def connect() -> sqlite3.Connection:
     return con
 
 
-_con = connect()
-_con.executescript(SCHEMA)
+if BACKEND == "turso":
+    _turso([(st.strip(), ()) for st in SCHEMA.split(";") if st.strip()])
+else:
+    _con = connect()
+    _con.executescript(SCHEMA)
 
 
 def q(sql: str, args: tuple | list = ()) -> list[dict[str, Any]]:
+    if BACKEND == "turso":
+        return _rows(_turso([(sql, args)])[0])
     with _lock:
         rows = _con.execute(sql, args).fetchall()
     return [dict(r) for r in rows]
@@ -90,6 +159,9 @@ def one(sql: str, args: tuple | list = ()) -> dict[str, Any] | None:
 
 
 def run(sql: str, args: tuple | list = ()) -> int:
+    if BACKEND == "turso":
+        rid = _turso([(sql, args)])[0].get("last_insert_rowid")
+        return int(rid or 0)
     with _lock:
         cur = _con.execute(sql, args)
         _con.commit()
@@ -118,14 +190,17 @@ def loads(s: str | None, default: Any = None) -> Any:
 
 
 def delete_user_data(user_id: int, keep_account: bool = True) -> None:
+    stmts: list[tuple[str, Any]] = [("DELETE FROM messages WHERE user_id = ?", (user_id,))]
+    for t in USER_TABLES:
+        if t in ("messages", "sessions", "profiles") and keep_account:
+            continue
+        stmts.append((f"DELETE FROM {t} WHERE user_id = ?", (user_id,)))
+    if not keep_account:
+        stmts.append(("DELETE FROM users WHERE id = ?", (user_id,)))
+    if BACKEND == "turso":
+        _turso(stmts)
+        return
     with _lock:
-        _con.execute("DELETE FROM messages WHERE user_id = ?", (user_id,))
-        for t in USER_TABLES:
-            if t in ("messages", "sessions") and keep_account:
-                continue
-            if t == "profiles" and keep_account:
-                continue
-            _con.execute(f"DELETE FROM {t} WHERE user_id = ?", (user_id,))
-        if not keep_account:
-            _con.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        for sql, args in stmts:
+            _con.execute(sql, args)
         _con.commit()

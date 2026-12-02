@@ -186,6 +186,57 @@ def _check(c: Any, env: dict[str, float]) -> dict[str, Any] | None:
     return out
 
 
+VISUAL_TYPES = {"flow", "cycle", "timeline", "mindmap", "table", "bar_chart", "pie", "graph", "number_line", "code", "array", "tree", "stack", "venn",
+                "molecule", "triangle", "box", "list", "text", "eq", "emoji", "arrow", "vector", "line", "rect", "circle", "point", "curve", "poly", "polyline",
+                "highlight", "mark_wrong", "erase"}
+_VALIAS = {"flowchart": "flow", "diagram": "flow", "process": "flow", "mind_map": "mindmap", "concept_map": "mindmap", "bar": "bar_chart", "barchart": "bar_chart",
+           "chart": "bar_chart", "pie_chart": "pie", "function": "graph", "plot": "graph", "line_graph": "graph", "numberline": "number_line", "equation": "eq",
+           "formula": "eq", "math": "eq", "label": "text", "note": "box", "card": "box", "bullets": "list", "steps": "list", "matrix": "table", "grid": "table",
+           "rectangle": "rect", "polygon": "poly", "venn_diagram": "venn", "callstack": "stack", "call_stack": "stack", "hierarchy": "tree", "dot": "point"}
+
+
+def _norm_visual(v: Any) -> dict[str, Any] | None:
+    """Accept common variations from different AI models (\"type\" instead of \"t\", aliases, missing type)."""
+    if isinstance(v, str) and v.strip():
+        return {"t": "box", "p": [1, 1, 18, 2.4], "s": v.strip()[:200], "c": "y"}
+    if not isinstance(v, dict):
+        return None
+    v = dict(v)
+    t = str(v.get("t") or v.get("type") or v.get("kind") or v.get("shape") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    t = _VALIAS.get(t, t)
+    if t not in VISUAL_TYPES:
+        t = ("flow" if v.get("nodes") else "table" if v.get("rows") else "timeline" if v.get("events") else "mindmap" if v.get("branches")
+             else "code" if v.get("lines") else "graph" if v.get("curves") or v.get("expr") else "tree" if v.get("root") else "list" if v.get("items") else
+             "box" if (v.get("s") or v.get("text")) else "")
+    if not t:
+        return None
+    v["t"] = t
+    if "s" not in v and isinstance(v.get("text"), str) and t in ("box", "text", "eq", "emoji"):
+        v["s"] = v["text"]
+    return v
+
+
+def _plain(md: str) -> str:
+    md = re.sub(r"```.*?```", " ", md or "", flags=re.S)
+    return re.sub(r"[*_`#>]", "", md).strip()
+
+
+def _auto_visual(step: dict[str, Any], i: int, raw_text: str) -> list[dict[str, Any]]:
+    """Every teaching step gets something on the board, even if the model forgot to draw."""
+    if step["calcs"]:
+        return [{"t": "eq", "p": [1, 1.6 + k * 1.4], "s": f"{c['sym']} = {c['expr']} = {{{c['sym']}}}", "c": "y" if k == len(step["calcs"]) - 1 else "w"} for k, c in enumerate(step["calcs"][:6])]
+    code = re.search(r"```(\w*)\n?(.*?)```", raw_text or "", re.S)
+    if code:
+        return [{"t": "code", "x": 1, "y": 1, "w": 13, "lang": code.group(1) or "code", "lines": code.group(2).rstrip().split("\n")[:16]}]
+    text = _plain(step["text"] or step["say"])
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", text) if x.strip()]
+    items: list[dict[str, Any]] = [{"t": "erase", "target": "all"}, {"t": "box", "p": [1, 0.8, 18, 2.6], "s": (sentences[0] if sentences else text)[:180], "c": "y"}]
+    points = step["notes"] or sentences[1:5]
+    if points:
+        items.append({"t": "list", "x": 1.5, "y": 4.2, "w": 17, "items": [p[:130] for p in points[:5]]})
+    return items
+
+
 def check_lesson(raw: Any, kind_default: str = "explain") -> dict[str, Any]:
     """Validate model output, recompute every calc with the safe evaluator, and fill {sym} placeholders."""
     if not isinstance(raw, dict):
@@ -224,13 +275,18 @@ def check_lesson(raw: Any, kind_default: str = "explain") -> dict[str, Any]:
                 env[c["sym"]] = final
             calcs.append({"sym": c["sym"], "expr": _s(c["expr"], 200), "value": final, "unit": _s(c.get("unit"), 30), "status": status, "note": note})
             log.append({"step": i, "sym": c["sym"], "status": status, "note": note})
-        visual = [v for v in (st.get("visual") or st.get("draw") or [])[:16] if isinstance(v, dict)]
+        vis_raw = st.get("visual") or st.get("visuals") or st.get("draw") or st.get("board") or []
+        if isinstance(vis_raw, dict):
+            vis_raw = [vis_raw]
+        visual = [n for n in (_norm_visual(v) for v in vis_raw[:16]) if n]
         step = {
             "kind": st.get("kind") if st.get("kind") in ("explain", "calc", "check", "mistake", "summary", "example", "code") else "explain",
             "say": _s(st.get("say"), 400), "text": _s(st.get("text") or st.get("say"), 3000),
             "visual": visual, "notes": [_s(n, 160) for n in (st.get("notes") or [])[:5]], "calcs": calcs,
             "check": _check(st.get("check") or st.get("checkpoint"), env),
         }
+        if not [v for v in visual if v["t"] not in ("highlight", "mark_wrong", "erase")] and not step["check"]:
+            step["visual"] = visual + _auto_visual(step, i, str(st.get("text") or ""))
         steps.append(_fill(step, env))
     kind = raw.get("kind") if raw.get("kind") in ("answer", "explain", "solve", "lesson", "code", "review", "exam") else kind_default
     out = {
@@ -240,6 +296,24 @@ def check_lesson(raw: Any, kind_default: str = "explain") -> dict[str, Any]:
         "next_topics": [_s(t, 80) for t in (raw.get("next_topics") or [])[:5]], "followups": [_s(t, 120) for t in (raw.get("followups") or [])[:4]],
         "answer": _fill(_s(raw.get("answer"), 400), env), "env": {k: v for k, v in env.items() if math.isfinite(v)}, "verification": {"total": len(log), "fixed": sum(1 for x in log if x["status"] == "fixed"), "errors": sum(1 for x in log if x["status"] == "error"), "log": log},
     }
+    marks = []
+    for m in (raw.get("marks") or [])[:6]:
+        try:
+            x, y, w, h = (max(0.0, min(1.0, float(v))) for v in m["box"])
+            if w <= 0 or h <= 0:
+                continue
+            st = int(m.get("step") or 0)
+            marks.append({"box": [x, y, min(w, 1 - x), min(h, 1 - y)], "label": _s(m.get("label"), 60), "step": max(0, st),
+                          "style": m.get("style") if m.get("style") in ("box", "underline", "circle") else "box"})
+        except (KeyError, TypeError, ValueError):
+            continue
+    out["marks"] = marks
+    if not out["steps"] and out["summary"]:  # quick answers still get one picture on the board
+        sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+", _plain(out["summary"])) if x.strip()]
+        vis = [{"t": "box", "p": [1, 0.8, 18, 2.6], "s": (sents[0] if sents else out["title"])[:180], "c": "y"}]
+        if out["next_topics"]:
+            vis.append({"t": "mindmap", "x": 10, "y": 7.6, "center": out["topic"] or out["title"], "branches": out["next_topics"][:5]})
+        out["steps"] = [{"kind": "explain", "say": (sents[0] if sents else out["title"])[:300], "text": out["summary"], "visual": vis, "notes": [], "calcs": [], "check": None}]
     if not out["summary"] and not out["steps"]:
         raise AIError("The AI returned an empty answer. Please try again.")
     return out
@@ -294,8 +368,25 @@ RULES = """RULES:
   Do not reveal the check's answer in earlier steps.
 - Numbers: when computing, put each result in "calcs" with an "expr" using givens and earlier syms only (+ - * / ^ ( ), sqrt sin cos tan (degrees), ln log pi).
   Write computed numbers in say/text as {sym} placeholders, e.g. "So x₁ = {x1}". The app recomputes every expr and corrects wrong values.
-- Each step should add one idea and usually one visual that builds on the previous ones. Keep text concise and concrete, with practical examples.
+- THE WHITEBOARD IS THE MAIN TEACHING TOOL. Every step except the check step MUST have "visual" with 1-5 items drawn from the VISUALS list
+  (diagrams, tables, charts, timelines, code, graphs, labelled boxes) — never only text. Use the exact key "t" for the item type.
+  Use {"t":"erase","target":"all"} at the start of a step when you begin a new scene so the board stays readable.
+- Each step should add one idea and one visual that builds on the previous ones. Keep text concise and concrete, with practical examples.
 - Match the learner's level and language. If the user asks to "explain like a beginner", use everyday analogies."""
+
+
+EXAMPLE = """EXAMPLE of a good answer (format only — adapt the content, subject and visuals to the actual request):
+{"kind":"explain","title":"How inflation works","subject":"Economics","topic":"Inflation","level":"beginner",
+ "summary":"**Inflation** is a general rise in prices, so the same money buys less over time.",
+ "steps":[
+  {"kind":"explain","say":"Imagine your money shrinking: last year 10 dollars bought five sandwiches, now only four.","text":"Same money, fewer things.",
+   "visual":[{"t":"emoji","p":[2,3],"s":"🥪","size":"xl"},{"t":"table","id":"tbl","x":6,"y":1.5,"w":12,"rows":[["Year","Price","Sandwiches for $10"],["2024","$2.00","5"],["2025","$2.50","4"]]}]},
+  {"kind":"explain","say":"Prices rise when demand grows faster than supply, or when costs go up.","text":"Two main causes.",
+   "visual":[{"t":"erase","target":"all"},{"t":"flow","nodes":[{"id":"d","text":"More demand","x":1,"y":2,"w":4,"c":"b"},{"id":"c","text":"Higher costs","x":1,"y":7,"w":4,"c":"o"},{"id":"p","text":"Prices rise","x":12,"y":4.5,"w":4,"c":"r"}],"edges":[["d","p","demand-pull"],["c","p","cost-push"]]}]},
+  {"kind":"check","say":"Quick check.","text":"**Check.**","check":{"type":"choice","q":"Oil becomes much more expensive. Which type of inflation is this?","choices":["Demand-pull","Cost-push","Deflation"],"answer":1,"hint":"Is it buyers or production costs that changed?","why":"Higher input costs push prices up: cost-push."}},
+  {"kind":"summary","say":"Central banks raise interest rates to slow inflation down.","text":"How it is controlled.",
+   "visual":[{"t":"erase","target":"all"},{"t":"cycle","x":10,"y":6,"r":3.6,"items":["Prices rise","Bank raises rates","Borrowing falls","Demand cools"]}]}],
+ "next_topics":["Interest rates","Deflation","Purchasing power"],"followups":["Why is some inflation good?","What is hyperinflation?","How is inflation measured?"]}"""
 
 
 def profile_context(ctx: dict[str, Any]) -> str:
@@ -316,7 +407,16 @@ def profile_context(ctx: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def ask_prompt(question: str, ctx: dict[str, Any], history: list[dict[str, str]], action: str | None = None, level: str | None = None) -> str:
+DESKTOP = """SCREEN SELECTION MODE: the attached image is a region the learner selected on their screen (a question, exercise, code, text, chart, diagram...).
+- First read the image carefully and work out the subject and topic yourself. If it is an exercise, solve it step by step; otherwise explain it.
+- The whiteboard appears NEXT TO the learner's selection, so do not copy the whole question onto the board; draw the working, diagrams and answer.
+- Also return "marks": up to 6 highlights ON the selected image, pointing at the important information, in teaching order:
+  "marks": [{"box": [x, y, w, h], "label": "short label", "step": index of the step where it appears, "style": "box"|"underline"|"circle"}]
+  box values are FRACTIONS of the image size (0..1, origin top-left). Be precise; only mark things you can actually see.
+- The first step should say what the selection is about and highlight the key given information (via marks)."""
+
+
+def ask_prompt(question: str, ctx: dict[str, Any], history: list[dict[str, str]], action: str | None = None, level: str | None = None, desktop: bool = False) -> str:
     hist = "\n".join(f"{m['role'].upper()}: {m['text'][:600]}" for m in history[-6:])
     act = {
         "simpler": "The learner asked for a SIMPLER explanation of the same thing: use everyday analogies, fewer terms, one idea per step.",
@@ -335,6 +435,8 @@ Conversation so far:
 {SCHEMA}
 {RULES}
 {VISUALS}
+{EXAMPLE}
+{DESKTOP if desktop else ""}
 
 LEARNER'S REQUEST:
 {question or "(see the attached file)"}"""
@@ -445,11 +547,19 @@ def generate_json(prompt: str, files: list[dict[str, str]] | None = None, task: 
                 content.append({"type": "image_url", "image_url": {"url": f"data:{f['mime']};base64,{f['data']}"}})
             else:
                 content.append({"type": "file", "file": {"filename": f.get("name") or "file.pdf", "file_data": f"data:{f['mime']};base64,{f['data']}"}})
-        model = cfg["model"] or "gpt-4o-mini"
-        j = _post("https://api.openai.com/v1/chat/completions", {"model": model, "temperature": 0.3, "response_format": {"type": "json_object"},
-                  "messages": [{"role": "system", "content": "You are a precise tutor. Reply with one JSON object only."}, {"role": "user", "content": content}]},
-                  {"Authorization": "Bearer " + _keys()["openai"]})
-        return parse_json(j["choices"][0]["message"]["content"])
+        last_err: AIError | None = None
+        for model in ([cfg["model"]] if cfg["model"] else ["gpt-4.1-mini", "gpt-4o-mini"]):
+            try:
+                j = _post("https://api.openai.com/v1/chat/completions", {"model": model, "temperature": 0.4, "response_format": {"type": "json_object"},
+                          "messages": [{"role": "system", "content": "You are an expert visual tutor. You always draw on the whiteboard using the visual items described. Reply with one JSON object only."},
+                                       {"role": "user", "content": content}]},
+                          {"Authorization": "Bearer " + _keys()["openai"]})
+                return parse_json(j["choices"][0]["message"]["content"])
+            except AIError as e:
+                last_err = e
+                if "model" not in str(e).lower() and e.status != 404:
+                    raise
+        raise last_err or AIError("AI request failed")
     if cfg["provider"] == "groq":
         if any(not f["mime"].startswith("image/") for f in binary):
             raise AIError("Groq cannot read PDFs. Use a Gemini key, or paste the text.", 400)

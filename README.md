@@ -8,6 +8,12 @@ One platform that combines:
 
 All three share one learner profile (goals, interests, level, language, weak and recent topics).
 
+## Mac desktop app (screen tutor)
+
+Press ⌥ Space over anything on screen (a PDF, code, a chart), select it, and the tutor explains it right next to it with handwriting, voice and a floating panel. The desktop app shares the same server, account and lessons as the website.
+
+See **desktop/README.md** for setup. In short: install Node.js, then run `cd desktop && npm install && npm start`.
+
 ## Run it on a Mac
 
 You need Python 3.10 or newer (`python3 --version`).
@@ -48,7 +54,7 @@ To ask about anything:
 2. Copy `.env.example` to `.env` and set `GEMINI_API_KEY=...`.
 3. Restart the server.
 
-The key stays on the server and is never sent to the browser. Groq (`GROQ_API_KEY`) also works, but it reads images only, not PDFs.
+The key stays on the server and is never sent to the browser. Groq (`GROQ_API_KEY`) also works, but it reads images only, not PDFs. An OpenAI / ChatGPT key (`OPENAI_API_KEY`, starts with `sk-`) works too, uses `gpt-4o-mini`, and needs billing on your OpenAI account.
 
 ## Try these journeys
 
