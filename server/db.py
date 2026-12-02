@@ -9,10 +9,12 @@ import json
 import sqlite3
 import threading
 import time
+import os
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(__file__).with_name("data") / "companion.db"
+# Vercel and similar hosts only allow writing to /tmp (and it is wiped when the server sleeps).
+DB_PATH = Path(os.environ.get("COMPANION_DB") or ("/tmp/companion.db" if os.environ.get("VERCEL") else Path(__file__).with_name("data") / "companion.db"))
 _lock = threading.Lock()
 
 SCHEMA = """
