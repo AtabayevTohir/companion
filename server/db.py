@@ -1,4 +1,4 @@
-"""Storage: a local SQLite file, or Turso (hosted SQLite over HTTPS) when TURSO_* variables are set. Every table is scoped by user_id; demo rows carry demo=1 so the UI can label them.
+"""Storage: Neon / any PostgreSQL when DATABASE_URL is set (use this on Vercel), Turso when TURSO_* is set, otherwise a local SQLite file. Every table is scoped by user_id; demo rows carry demo=1 so the UI can label them.
 
 The schema is plain SQL so it can move to PostgreSQL later without changing the API layer.
 """
@@ -73,7 +73,46 @@ USER_TABLES = ["profiles", "conversations", "messages", "lessons", "evidence", "
 # Used when TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are set, e.g. on Vercel, where local files don't persist.
 TURSO_URL = os.environ.get("TURSO_DATABASE_URL", "").strip().replace("libsql://", os.environ.get("TURSO_SCHEME", "https") + "://").rstrip("/")
 TURSO_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
-BACKEND = "turso" if TURSO_URL and TURSO_TOKEN else "sqlite"
+PG_URL = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+BACKEND = "postgres" if PG_URL.startswith(("postgres://", "postgresql://")) else "turso" if TURSO_URL and TURSO_TOKEN else "sqlite"
+
+# ---------------------------------------------------------------- backend 0: PostgreSQL (Neon)
+# Same tables as SQLite, Postgres types. INTEGER (not BIGINT) for counters so SUM() comes back as an int, not a Decimal.
+SCHEMA_PG = SCHEMA.replace("user_id INTEGER PRIMARY KEY", "user_id BIGINT PRIMARY KEY").replace("  id INTEGER PRIMARY KEY,", "  id BIGSERIAL PRIMARY KEY,") \
+    .replace("user_id INTEGER NOT NULL", "user_id BIGINT NOT NULL").replace("conv_id INTEGER", "conv_id BIGINT") \
+    .replace(" REAL", " DOUBLE PRECISION").replace("BLOB", "BYTEA")
+_NO_ID = {"sessions", "profiles"}
+_pg = None
+
+
+def _pg_conn():
+    global _pg
+    if _pg is None or _pg.closed:
+        import psycopg
+        from psycopg.rows import dict_row
+        # prepare_threshold=None: works through Neon's connection pooler (PgBouncer)
+        _pg = psycopg.connect(PG_URL, autocommit=True, prepare_threshold=None, row_factory=dict_row, connect_timeout=15)
+    return _pg
+
+
+def _pg_sql(sql: str) -> str:
+    return sql.replace("%", "%%").replace("?", "%s")
+
+
+def _pg_exec(sql: str, args: tuple | list = (), fetch: bool = False) -> Any:
+    global _pg
+    import psycopg
+    for attempt in (0, 1):
+        try:
+            with _lock:
+                cur = _pg_conn().execute(_pg_sql(sql), list(args))
+                return cur.fetchall() if fetch else None
+        except psycopg.OperationalError:  # Neon closes idle connections; reconnect once
+            _pg = None
+            if attempt:
+                raise
+    return None
+
 
 
 def _arg(v: Any) -> dict[str, Any]:
@@ -138,7 +177,11 @@ def connect() -> sqlite3.Connection:
     return con
 
 
-if BACKEND == "turso":
+if BACKEND == "postgres":
+    for _st in SCHEMA_PG.split(";"):
+        if _st.strip():
+            _pg_exec(_st.strip())
+elif BACKEND == "turso":
     _turso([(st.strip(), ()) for st in SCHEMA.split(";") if st.strip()])
 else:
     _con = connect()
@@ -146,6 +189,8 @@ else:
 
 
 def q(sql: str, args: tuple | list = ()) -> list[dict[str, Any]]:
+    if BACKEND == "postgres":
+        return [{k: (bytes(v) if isinstance(v, memoryview) else v) for k, v in r.items()} for r in _pg_exec(sql, args, fetch=True)]
     if BACKEND == "turso":
         return _rows(_turso([(sql, args)])[0])
     with _lock:
@@ -159,6 +204,14 @@ def one(sql: str, args: tuple | list = ()) -> dict[str, Any] | None:
 
 
 def run(sql: str, args: tuple | list = ()) -> int:
+    if BACKEND == "postgres":
+        import re
+        m = re.match(r"\s*INSERT\s+INTO\s+(\w+)", sql, re.I)
+        if m and m.group(1).lower() not in _NO_ID and "RETURNING" not in sql.upper():
+            rows = _pg_exec(sql + " RETURNING id", args, fetch=True)
+            return int(rows[0]["id"]) if rows else 0
+        _pg_exec(sql, args)
+        return 0
     if BACKEND == "turso":
         rid = _turso([(sql, args)])[0].get("last_insert_rowid")
         return int(rid or 0)
@@ -197,6 +250,10 @@ def delete_user_data(user_id: int, keep_account: bool = True) -> None:
         stmts.append((f"DELETE FROM {t} WHERE user_id = ?", (user_id,)))
     if not keep_account:
         stmts.append(("DELETE FROM users WHERE id = ?", (user_id,)))
+    if BACKEND == "postgres":
+        for sql, args in stmts:
+            _pg_exec(sql, args)
+        return
     if BACKEND == "turso":
         _turso(stmts)
         return

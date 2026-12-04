@@ -32,7 +32,8 @@ from . import ai, db, mock
 WEB = Path(__file__).resolve().parent.parent / "web"
 COOKIE = "companion_session"
 SESSION_DAYS = 14
-MAX_UPLOAD = 8 * 1024 * 1024
+# Vercel rejects request bodies over 4.5 MB, so uploads are capped lower there
+MAX_UPLOAD = (3 if __import__("os").environ.get("VERCEL") else 8) * 1024 * 1024
 ALLOWED_MIME = {"application/pdf", "image/png", "image/jpeg", "image/webp", "text/plain", "text/markdown", "text/csv", "application/json"}
 EXT_MIME = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "txt": "text/plain", "md": "text/markdown", "csv": "text/csv", "json": "application/json"}
 MAGIC = {"application/pdf": [b"%PDF"], "image/png": [b"\x89PNG"], "image/jpeg": [b"\xff\xd8\xff"], "image/webp": [b"RIFF"]}
@@ -106,8 +107,8 @@ def log_activity(uid: int, kind: str, subject: str = "", topic: str = "", second
 # ---------------------------------------------------------------- learner model
 def mastery_table(uid: int) -> list[dict[str, Any]]:
     """Mastery comes only from evidence (checkpoints and quizzes). Opening a lesson is not evidence."""
-    ev = db.q("SELECT subject, topic, SUM(correct) c, SUM(total) t, MAX(created_at) last, MAX(demo) demo FROM evidence WHERE user_id = ? GROUP BY lower(topic)", (uid,))
-    studied = db.q("SELECT subject, topic, MAX(created_at) last, MAX(demo) demo, COUNT(*) n FROM lessons WHERE user_id = ? AND topic != '' GROUP BY lower(topic)", (uid,))
+    ev = db.q("SELECT MIN(subject) subject, MIN(topic) topic, SUM(correct) c, SUM(total) t, MAX(created_at) last, MAX(demo) demo FROM evidence WHERE user_id = ? GROUP BY lower(topic)", (uid,))
+    studied = db.q("SELECT MIN(subject) subject, MIN(topic) topic, MAX(created_at) last, MAX(demo) demo, COUNT(*) n FROM lessons WHERE user_id = ? AND topic != '' GROUP BY lower(topic)", (uid,))
     out: dict[str, dict[str, Any]] = {}
     for s in studied:
         out[s["topic"].lower()] = {"subject": s["subject"], "topic": s["topic"], "correct": 0, "total": 0, "mastery": None, "status": "not assessed", "last_evidence": None, "last_studied": s["last"], "lessons": s["n"], "demo": bool(s["demo"])}
@@ -636,7 +637,7 @@ def _b64(s: str) -> bytes:
     except ValueError:
         raise ApiError("File data is not valid base64.") from None
     if len(raw) > MAX_UPLOAD:
-        raise ApiError("File is larger than 8 MB.", 413)
+        raise ApiError(f"File is larger than {MAX_UPLOAD // 1048576} MB.", 413)
     return raw
 
 
@@ -666,7 +667,7 @@ async def documents(request: Request) -> Response:
             raise ApiError("No file uploaded.")
         raw = await f.read(MAX_UPLOAD + 1)
         if len(raw) > MAX_UPLOAD:
-            raise ApiError("File is larger than 8 MB.", 413)
+            raise ApiError(f"File is larger than {MAX_UPLOAD // 1048576} MB.", 413)
         name = Path(f.filename or "file").name[:200]
         mime = _check_file(name, f.content_type or "", raw)
         did = db.run("INSERT INTO documents(user_id, name, mime, size, data, created_at) VALUES (?,?,?,?,?,?)", (u["id"], name, mime, len(raw), raw, db.now()))

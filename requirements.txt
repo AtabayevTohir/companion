@@ -2,5 +2,8 @@ starlette>=0.37
 uvicorn>=0.29
 pydantic>=2.6
 python-multipart>=0.0.9
+# PostgreSQL / Neon (used only when DATABASE_URL is set)
+psycopg[binary]>=3.1
 # optional: better free neural voice (no key needed)
 edge-tts>=6.1
+eval_type_backport>=0.2; python_version < "3.10"
